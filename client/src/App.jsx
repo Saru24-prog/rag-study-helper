@@ -3,8 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import './App.css';
 
-const API = 'http://localhost:5000/api';
-const FILES = 'http://localhost:5000/files';
+const API = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+
+// Give each browser its own ID so users only see their own PDFs
+function getClientId() {
+  let id = localStorage.getItem('clientId');
+  if (!id) { id = crypto.randomUUID(); localStorage.setItem('clientId', id); }
+  return id;
+}
+const api = axios.create({ baseURL: API, headers: { 'x-client-id': getClientId() } });
 
 const LANGS = [
   { code: 'en', label: 'English' },
@@ -30,7 +37,7 @@ export default function App() {
 
   const loadDocs = async () => {
     try {
-      const { data } = await axios.get(`${API}/docs`);
+      const { data } = await api.get('/docs')
       setDocs(data);
       if (!docId && data.length) setDocId(data[0].docId);
     } catch {
@@ -49,7 +56,7 @@ export default function App() {
     try {
       const form = new FormData();
       form.append('file', file);
-      const { data } = await axios.post(`${API}/upload`, form);
+      const { data } = await api.post('/upload', form);
       await loadDocs();
       setDocId(data.docId);
       setViewerPage(null);
@@ -70,7 +77,7 @@ export default function App() {
     addMsg({ role: 'user', text: q });
     setQuestion(''); setBusy(true);
     try {
-      const { data } = await axios.post(`${API}/ask`, { docId, question: q, language });
+      const { data } = await api.post('/ask', { docId, question: q, language });
       addMsg({ role: 'bot', text: data.answer, sources: data.sources });
     } catch (err) {
       addMsg({ role: 'bot', text: '⚠️ ' + (err.response?.data?.error || 'Something went wrong') });
@@ -86,7 +93,7 @@ export default function App() {
     addMsg({ role: 'user', text: label });
     setBusy(true);
     try {
-      const { data } = await axios.post(`${API}/${type}`, { docId, language });
+      const { data } = await api.post(`/${type}`, { docId, language });
       addMsg({ role: 'bot', text: data.answer });
     } catch (err) {
       addMsg({ role: 'bot', text: '⚠️ ' + (err.response?.data?.error || 'Something went wrong') });
@@ -202,7 +209,7 @@ export default function App() {
           <iframe
             key={`${docId}-${viewerPage}`}
             title="PDF viewer"
-            src={`${FILES}/${docId}.pdf#page=${viewerPage}`}
+            src={`${API}/files/${docId}#page=${viewerPage}`}
           />
         </aside>
       )}
