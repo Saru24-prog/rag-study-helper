@@ -1,0 +1,15 @@
+# dependencies
+node_modules/
+
+# secrets - NEVER push
+.env
+.env.*
+
+# uploaded PDFs (private student files)
+server/uploads/*
+!server/uploads/.gitkeep
+
+# build / logs
+client/dist/
+*.log
+.DS_Store

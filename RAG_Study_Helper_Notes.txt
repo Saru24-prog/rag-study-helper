@@ -1,0 +1,501 @@
+====================================================================
+  RAG STUDY HELPER - MY NOTES
+  Sarangan Kanapathy | MERN + Gemini | December 2026
+====================================================================
+
+
+--------------------------------------------------------------------
+1. WHAT IS RAG?
+--------------------------------------------------------------------
+RAG = Retrieval-Augmented Generation
+
+  R - Retrieval   : Find the most relevant pieces of MY documents
+  A - Augmented   : Add those pieces into the prompt
+  G - Generation  : The AI (Gemini) writes the answer from them
+
+Simple idea:
+  Gemini alone knows only general internet knowledge.
+  It does NOT know my lecture notes or a company's private files.
+  RAG gives Gemini the RIGHT pages first, then asks it to answer
+  only from those pages. So the answer is about MY material and
+  shows page numbers.
+
+Why companies use it:
+  - Bank policy chatbot (answers from policy PDFs)
+  - Customer support bot (answers from product manuals)
+  - Insurance agents asking questions about policy documents
+  - Students asking questions about lecture notes (my project)
+
+Main benefit: reduces "hallucination" (AI making things up).
+If the answer is not in the documents, it says "not found".
+
+
+--------------------------------------------------------------------
+2. KEY WORDS (MUST KNOW FOR INTERVIEWS)
+--------------------------------------------------------------------
+LLM
+  Large Language Model. The AI that writes text (Gemini, ChatGPT,
+  Claude).
+
+Chunk
+  A small piece of text (here about 1000 characters). Big PDFs are
+  cut into chunks because the AI cannot read a whole book at once
+  and small pieces make searching more precise.
+
+Overlap
+  Each chunk shares 200 characters with the next one, so an idea
+  that falls on the border is not lost.
+
+Embedding
+  A long list of numbers (about 3000) that represents the MEANING
+  of a text. Texts with similar meaning get similar numbers.
+    "normal forms in databases" -> [0.12, -0.53, 0.88, ...]
+    "1NF to 3NF"                -> [0.11, -0.50, 0.85, ...]
+
+Cosine similarity
+  A math formula that compares two embeddings.
+  Result is between 0 and 1 (in practice). Higher = closer meaning.
+  This is the "score" in the API response.
+
+Top-K
+  How many best chunks we send to the AI. In my code K = 4.
+
+Vector database
+  A database that stores embeddings and searches them fast
+  (MongoDB Atlas Vector Search, Pinecone, Chroma...).
+  In version 1 I store embeddings in normal MongoDB and calculate
+  cosine similarity in Node.js. Upgrade later: Atlas Vector Search.
+
+Prompt
+  The instructions + context we send to the LLM.
+
+Grounded answer
+  An answer based only on the given documents, with sources.
+
+Hallucination
+  When the AI confidently makes up wrong information.
+
+
+--------------------------------------------------------------------
+3. THE FULL FLOW (TWO PARTS)
+--------------------------------------------------------------------
+
+PART A - INDEXING (when a PDF is uploaded)  ->  POST /api/upload
+
+  PDF file
+     |
+     v
+  [1] Extract text page by page      (pdf-parse)
+     |
+     v
+  [2] Split each page into chunks    (utils/chunker.js)
+     |
+     v
+  [3] Turn each chunk into an        (utils/gemini.js -> embedMany)
+      embedding (numbers)             model: gemini-embedding-001
+     |
+     v
+  [4] Save chunk + page + embedding  (models/Chunk.js -> MongoDB)
+
+
+PART B - QUESTION ANSWERING  ->  POST /api/ask
+
+  Question: "What are the limitations of relational databases?"
+     |
+     v
+  [5] Turn the question into an      (embedOne)
+      embedding
+     |
+     v
+  [6] Compare with every saved chunk (cosine function)
+      and keep the TOP 4             <-- RETRIEVAL ("R")
+     |
+     v
+  [7] Build a prompt:                (generateAnswer)
+      instructions + the 4 chunks    <-- AUGMENTED ("A")
+      + the question
+     |
+     v
+  [8] Gemini writes the answer       <-- GENERATION ("G")
+      with page numbers               model: gemini-3.5-flash-lite
+     |
+     v
+  JSON response: { answer, sources[] }
+
+
+--------------------------------------------------------------------
+4. WHERE RAG STARTS IN MY CODE
+--------------------------------------------------------------------
+
+  File                     What it does                RAG step
+  -----------------------  --------------------------  -------------
+  server.js                Starts Express + MongoDB    (setup)
+  routes/docRoutes.js      /upload  route              Steps 1-4
+                           /ask     route              Steps 5-8
+  utils/chunker.js         chunkText()                 Step 2
+  utils/gemini.js          embedMany()                 Step 3
+                           embedOne()                  Step 5
+                           generateAnswer()            Steps 7-8
+  models/Chunk.js          MongoDB schema              Step 4
+  routes/docRoutes.js      cosine()                    Step 6
+
+  >>> RAG REALLY STARTS in docRoutes.js, inside router.post('/upload')
+      at the line:  await pdfParse(buffer, ...)
+  >>> The "R" (Retrieval) happens in router.post('/ask') at:
+      .map(c => ({ ...c, score: cosine(qEmbedding, c.embedding) }))
+      .sort(...).slice(0, 4)
+  >>> The "A" and "G" happen in utils/gemini.js -> generateAnswer()
+
+
+--------------------------------------------------------------------
+5. FOLDER STRUCTURE
+--------------------------------------------------------------------
+E:\rag-study-helper
+  server
+    models\Chunk.js
+    utils\chunker.js
+    utils\gemini.js
+    routes\docRoutes.js
+    uploads\            (temporary PDF storage, empty folder)
+    server.js
+    .env
+    package.json
+  client                (React - next step)
+
+
+--------------------------------------------------------------------
+6. .env  (NEVER push this to GitHub - add it to .gitignore)
+--------------------------------------------------------------------
+PORT=5000
+MONGO_URI=your_mongodb_atlas_connection_string
+GEMINI_API_KEY=your_key_here
+EMBED_MODEL=gemini-embedding-001
+CHAT_MODEL=gemini-3.5-flash-lite
+
+Note: model names are in .env, not in code. When Google retired
+gemini-2.5-flash, I only changed ONE line in .env.
+
+
+--------------------------------------------------------------------
+7. INSTALL COMMANDS
+--------------------------------------------------------------------
+cd E:\rag-study-helper\server
+npm init -y
+npm install express cors dotenv multer mongoose @google/generative-ai
+npm install pdf-parse@1.1.1
+npm install -D nodemon
+
+package.json -> "scripts": { "dev": "nodemon server.js" }
+Run: npm run dev
+
+
+--------------------------------------------------------------------
+8. FULL CODE
+--------------------------------------------------------------------
+
+====== models/Chunk.js ======  (STEP 4: how a chunk is stored)
+
+const mongoose = require('mongoose');
+
+const chunkSchema = new mongoose.Schema({
+  docId: { type: String, required: true, index: true }, // which PDF
+  docName: String,                                       // file name
+  page: Number,                                          // page number
+  text: String,                                          // chunk text
+  embedding: [Number],                                   // meaning as numbers
+}, { timestamps: true });
+
+module.exports = mongoose.model('Chunk', chunkSchema);
+
+
+====== utils/chunker.js ======  (STEP 2: split text into chunks)
+
+function chunkText(text, size = 1000, overlap = 200) {
+  const clean = text.replace(/\s+/g, ' ').trim();   // remove extra spaces
+  const chunks = [];
+  // move forward 800 chars each time (1000 - 200 overlap)
+  for (let i = 0; i < clean.length; i += size - overlap) {
+    const piece = clean.slice(i, i + size);
+    if (piece.length > 50) chunks.push(piece);      // skip tiny pieces
+  }
+  return chunks;
+}
+
+module.exports = { chunkText };
+
+
+====== utils/gemini.js ======  (STEPS 3, 5, 7, 8: talk to Gemini)
+
+const { GoogleGenerativeAI } = require('@google/generative-ai');
+
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+const embedModel = () => genAI.getGenerativeModel({ model: process.env.EMBED_MODEL });
+const chatModel  = () => genAI.getGenerativeModel({ model: process.env.CHAT_MODEL });
+
+// STEP 3: many chunks -> many embeddings (50 at a time)
+async function embedMany(texts) {
+  const all = [];
+  for (let i = 0; i < texts.length; i += 50) {
+    const batch = texts.slice(i, i + 50);
+    const res = await embedModel().batchEmbedContents({
+      requests: batch.map(t => ({ content: { role: 'user', parts: [{ text: t }] } })),
+    });
+    all.push(...res.embeddings.map(e => e.values));
+  }
+  return all;
+}
+
+// STEP 5: question -> one embedding
+async function embedOne(text) {
+  const res = await embedModel().embedContent(text);
+  return res.embedding.values;
+}
+
+// STEPS 7 + 8: build the prompt (AUGMENT) and get the answer (GENERATE)
+async function generateAnswer(question, contextChunks) {
+  const context = contextChunks
+    .map((c, i) => `[Source ${i + 1} - page ${c.page}]\n${c.text}`)
+    .join('\n\n');
+
+  const prompt = `You are a helpful study assistant.
+Answer the question using ONLY the lecture notes below.
+If the answer is not in the notes, say "I couldn't find that in your notes."
+Mention the source page numbers you used.
+
+LECTURE NOTES:
+${context}
+
+QUESTION: ${question}`;
+
+  const result = await chatModel().generateContent(prompt);
+  return result.response.text();
+}
+
+module.exports = { embedMany, embedOne, generateAnswer };
+
+
+====== routes/docRoutes.js ======  (the RAG routes)
+
+const express = require('express');
+const multer = require('multer');
+const fs = require('fs');
+const crypto = require('crypto');
+const pdfParse = require('pdf-parse/lib/pdf-parse.js');
+const Chunk = require('../models/Chunk');
+const { chunkText } = require('../utils/chunker');
+const { embedMany, embedOne, generateAnswer } = require('../utils/gemini');
+
+const router = express.Router();
+const upload = multer({ dest: 'uploads/', limits: { fileSize: 10 * 1024 * 1024 } });
+
+// STEP 6 helper: cosine similarity (1 = same meaning)
+function cosine(a, b) {
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    na  += a[i] ** 2;
+    nb  += b[i] ** 2;
+  }
+  return dot / (Math.sqrt(na) * Math.sqrt(nb));
+}
+
+// ---------- PART A: INDEXING ----------
+router.post('/upload', upload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ message: 'No PDF uploaded' });
+
+    // STEP 1: extract text page by page   <<< RAG STARTS HERE
+    const buffer = fs.readFileSync(req.file.path);
+    const pages = [];
+    await pdfParse(buffer, {
+      pagerender: async (pageData) => {
+        const content = await pageData.getTextContent();
+        const text = content.items.map(i => i.str).join(' ');
+        pages.push(text);
+        return text;
+      },
+    });
+    fs.unlinkSync(req.file.path);           // delete temp file
+
+    // STEP 2: chunk every page, remember the page number
+    const docId = crypto.randomUUID();
+    const pieces = [];
+    pages.forEach((text, idx) => {
+      chunkText(text).forEach(t => pieces.push({ page: idx + 1, text: t }));
+    });
+    if (!pieces.length) return res.status(400).json({ message: 'No text found (scanned PDF?)' });
+
+    // STEP 3: embeddings
+    const embeddings = await embedMany(pieces.map(p => p.text));
+
+    // STEP 4: save to MongoDB
+    await Chunk.insertMany(pieces.map((p, i) => ({
+      docId, docName: req.file.originalname, page: p.page, text: p.text, embedding: embeddings[i],
+    })));
+
+    res.json({ docId, docName: req.file.originalname, pages: pages.length, chunks: pieces.length });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Upload failed', error: err.message });
+  }
+});
+
+// ---------- PART B: QUESTION ANSWERING ----------
+router.post('/ask', async (req, res) => {
+  try {
+    const { docId, question } = req.body;
+    if (!docId || !question) return res.status(400).json({ message: 'docId and question required' });
+
+    // STEP 5: embed the question
+    const qEmbedding = await embedOne(question);
+
+    // STEP 6: RETRIEVAL - score all chunks, keep top 4
+    const chunks = await Chunk.find({ docId }).lean();
+    if (!chunks.length) return res.status(404).json({ message: 'Document not found' });
+
+    const top = chunks
+      .map(c => ({ ...c, score: cosine(qEmbedding, c.embedding) }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4);
+
+    // STEPS 7 + 8: AUGMENT + GENERATE
+    const answer = await generateAnswer(question, top);
+
+    res.json({
+      answer,
+      sources: top.map(c => ({ page: c.page, score: c.score.toFixed(3), preview: c.text.slice(0, 150) })),
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Ask failed', error: err.message });
+  }
+});
+
+// List uploaded documents
+router.get('/docs', async (req, res) => {
+  const docs = await Chunk.aggregate([
+    { $group: { _id: '$docId', docName: { $first: '$docName' }, chunks: { $sum: 1 } } },
+  ]);
+  res.json(docs.map(d => ({ docId: d._id, docName: d.docName, chunks: d.chunks })));
+});
+
+module.exports = router;
+
+
+====== server.js ======
+
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const mongoose = require('mongoose');
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+app.use('/api', require('./routes/docRoutes'));
+app.get('/', (req, res) => res.send('RAG Study Helper API running'));
+
+mongoose.connect(process.env.MONGO_URI)
+  .then(() => {
+    console.log('MongoDB connected');
+    app.listen(process.env.PORT || 5000, () =>
+      console.log(`Server on port ${process.env.PORT || 5000}`));
+  })
+  .catch(err => console.error('DB error:', err.message));
+
+
+--------------------------------------------------------------------
+9. TESTING (THUNDER CLIENT)
+--------------------------------------------------------------------
+Upload:
+  POST http://localhost:5000/api/upload
+  Body -> Form -> Files -> field name: file -> choose a TEXT pdf
+  Response: { docId, docName, pages, chunks }  -> copy docId
+
+Ask:
+  POST http://localhost:5000/api/ask
+  Body -> JSON
+  { "docId": "paste-here", "question": "What are the limitations of relational databases?" }
+  Response: { answer, sources: [ { page, score, preview } ] }
+
+List:
+  GET http://localhost:5000/api/docs
+
+
+--------------------------------------------------------------------
+10. ERRORS I MET AND FIXED
+--------------------------------------------------------------------
+404 "gemini-2.5-flash is no longer available to new users"
+  -> Changed CHAT_MODEL in .env to gemini-3.5-flash-lite
+  -> Restarted server (nodemon does not reload .env)
+
+Answer: "I couldn't find that in your notes."
+  -> Not a bug. The slides only had 1NF/3NF examples, not a
+     definition of normalization. The prompt tells the AI to answer
+     ONLY from the notes, so it refused to guess (anti-hallucination).
+
+"No text found (scanned PDF?)"
+  -> The PDF is an image/scan. Needs OCR (future improvement).
+
+
+--------------------------------------------------------------------
+11. INTERVIEW QUESTIONS + MY ANSWERS
+--------------------------------------------------------------------
+Q: What is RAG?
+A: Retrieval-Augmented Generation. I first retrieve the most
+   relevant chunks of the user's documents, add them to the prompt,
+   and then the LLM generates an answer based on them.
+
+Q: Why not just ask Gemini directly?
+A: Gemini doesn't know private documents like lecture notes or
+   company policies. RAG grounds the answer in those documents,
+   gives page citations and reduces hallucination.
+
+Q: What is an embedding?
+A: A vector of numbers that represents the meaning of text. Similar
+   meanings give similar vectors, so I can search by meaning, not
+   just by keywords.
+
+Q: Why do you chunk the PDF?
+A: LLMs have a context limit, and smaller chunks make retrieval
+   more precise. I use 1000 characters with 200 overlap so ideas on
+   the border are not lost.
+
+Q: How do you find relevant chunks?
+A: I embed the question, calculate cosine similarity with every
+   chunk embedding, sort by score and take the top 4.
+
+Q: How do you reduce hallucination?
+A: The prompt says to answer ONLY from the provided notes and to say
+   "not found" otherwise. I also return the sources with page numbers
+   so the user can check.
+
+Q: What would you improve?
+A: - Use MongoDB Atlas Vector Search instead of looping in Node.js
+     (faster for thousands of chunks)
+   - Multiple PDFs and chat history
+   - OCR for scanned PDFs
+   - User login (reuse my RBAC/JWT project)
+   - Deploy on Render/Vercel
+
+Q: One-line summary of your project?
+A: "I built an AI study assistant: it splits PDFs into chunks, stores
+   their embeddings in MongoDB, finds the most relevant chunks with
+   cosine similarity, and passes them to Gemini to generate grounded
+   answers with page citations."
+
+
+--------------------------------------------------------------------
+12. NEXT STEPS
+--------------------------------------------------------------------
+[x] Backend: upload, chunk, embed, store, ask  (DONE)
+[ ] React chat page (upload button + chat + sources)
+[ ] README + screenshots + demo video
+[ ] Push to GitHub (check .env is in .gitignore!)
+[ ] Optional: Atlas Vector Search, multiple PDFs, deploy
+====================================================================
+Exam question generator: a button "Generate 10 exam questions + answers" from the selected PDF. Very useful for students and great to show in a demo.
+Summary button: "Summarise this lecture in 10 points", with one click when a PDF is uploaded.
+Tamil / Sinhala answers: a language dropdown (English / தமிழ் / සිංහල). The notes are in English, but the answer comes in your chosen language. Big tools don't focus on local students, so this is your unique point.
+Clickable page sources: click "Page 12" to open the PDF at that page next to the chat.
