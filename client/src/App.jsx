@@ -75,7 +75,7 @@ const saveName = (e) => {
       setMessages([{ role: 'bot', text: `✅ "${data.docName}" is ready (${data.pages} pages). Ask a question, or use Summary / Exam questions above.` }]);
       setFile(null);
     } catch (err) {
-      setError(err.response?.data?.message || 'Upload failed');
+     setError(err.response?.data?.error || err.response?.data?.message || 'Upload failed (server may be waking up – try again in 1 minute)');
     } finally {
       setUploading(false);
     }
@@ -126,7 +126,7 @@ const saveName = (e) => {
           <h3>Upload PDF</h3>
           <input type="file" accept="application/pdf" onChange={e => setFile(e.target.files[0])} />
           <button onClick={handleUpload} disabled={uploading || !file}>
-            {uploading ? 'Processing…' : 'Upload'}
+           {uploading ? 'Processing… big PDFs take 1–3 min' : 'Upload'}
           </button>
         </div>
 

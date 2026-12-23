@@ -1,4 +1,4 @@
-function chunkText(text, size = 1000, overlap = 200) {
+function chunkText(text, size = 1500, overlap = 200) {
   const clean = text.replace(/\s+/g, ' ').trim();
   const chunks = [];
   for (let i = 0; i < clean.length; i += size - overlap) {
