@@ -377,3 +377,10 @@ button.ghost.small { padding: 6px 10px; font-size: 12px; }
   .app.with-viewer .messages,
   .app.with-viewer .input-bar { padding-left: 16px; padding-right: 16px; }
 }
+.name-form { display: flex; gap: 8px; justify-content: center; margin-top: 14px; }
+.name-form input {
+  padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px;
+  font-family: inherit; font-size: 14px; outline: none; width: 200px;
+}
+.name-form input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.name-form button { width: auto; }

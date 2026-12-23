@@ -32,6 +32,18 @@ export default function App() {
   const [viewerPage, setViewerPage] = useState(null);   // feature 4
   const [error, setError] = useState('');
   const bottomRef = useRef(null);
+  const [userName, setUserName] = useState(() => {
+  try { return localStorage.getItem('userName') || ''; } catch { return ''; }
+});
+const [nameInput, setNameInput] = useState('');
+
+const saveName = (e) => {
+  e.preventDefault();
+  const n = nameInput.trim();
+  if (!n) return;
+  setUserName(n);
+  try { localStorage.setItem('userName', n); } catch {}
+};
 
   const currentDoc = docs.find(d => d.docId === docId);
 
@@ -158,11 +170,29 @@ export default function App() {
 
         <div className="messages">
           {messages.length === 0 && (
-            <div className="empty">
-              <h2>👋 Hi Sarangan!</h2>
-              <p>Upload a PDF or pick a document, then ask a question.</p>
-              <p className="muted">Try the Summary or Exam questions buttons, in English, Tamil or Sinhala.</p>
-            </div>
+           <div className="empty">
+  {userName ? (
+    <>
+      <h2>👋 Hi {userName}!</h2>
+      <p>Upload a PDF or pick a document, then ask a question.</p>
+      <p className="muted">Try the Summary or Exam questions buttons, in English, Tamil or Sinhala.</p>
+    </>
+  ) : (
+    <>
+      <h2>👋 Welcome to Study Helper!</h2>
+      <p>What should we call you?</p>
+      <form onSubmit={saveName} className="name-form">
+        <input
+          value={nameInput}
+          onChange={e => setNameInput(e.target.value)}
+          placeholder="Your name"
+          maxLength={30}
+        />
+        <button type="submit">Start</button>
+      </form>
+    </>
+  )}
+</div>
           )}
 
           {messages.map((m, i) => (
