@@ -359,3 +359,21 @@ button.ghost.small { padding: 6px 10px; font-size: 12px; }
 @keyframes rise    { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes twinkle { 0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; } 50% { transform: scale(1.3) rotate(20deg); opacity: 0.6; } }
 @keyframes load    { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+
+/* ---------- Mobile ---------- */
+.sidebar h1 { color: var(--text); }
+
+@media (max-width: 768px) {
+  .app { flex-direction: column; height: auto; min-height: 100vh; }
+  .sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border); padding: 16px; }
+  .chat { width: 100%; min-height: 70vh; }
+  .messages { padding: 16px; }
+  .empty { margin-top: 6vh; }
+  .input-bar { padding: 12px 16px; position: sticky; bottom: 0; }
+  .bubble { max-width: 90%; font-size: 14px; }
+  .toolbar { flex-direction: column; align-items: flex-start; padding: 12px 16px; }
+  .tools { flex-wrap: wrap; }
+  .viewer { width: 100%; min-width: 0; height: 70vh; border-left: none; border-top: 1px solid var(--border); }
+  .app.with-viewer .messages,
+  .app.with-viewer .input-bar { padding-left: 16px; padding-right: 16px; }
+}
